@@ -104,7 +104,33 @@ input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10
 #pvPaper th:nth-child(-n+2),#pvPaper td:nth-child(-n+2){text-align:left}
 #pvPaper .pvbreak{position:absolute;left:0;right:0;border-top:2px dashed #c8372d;font-size:11px;color:#c8372d;text-align:right;padding-right:8px}
 @media print{ #pvSheet{display:none !important} }
+.modetabs{display:flex;gap:6px;margin:4px 0 10px;flex-wrap:wrap}
+.modetabs .mt{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:7px 14px;font-weight:600;font-size:14px;cursor:pointer}
+.modetabs .mt.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#tfOut h4{margin:14px 0 6px}
+#tfOut .tfwrap{overflow:auto;border:1px solid var(--line);border-radius:10px}
+#tfOut table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+#tfOut th,#tfOut td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+#tfOut th:first-child,#tfOut td:first-child{text-align:left}
+#tfOut td.act{text-align:left;white-space:normal;min-width:260px}
+#tfOut td.up{color:var(--accent);font-weight:600} #tfOut td.down{color:#c8372d;font-weight:600}
+#tfOut tr.sumrow td{font-weight:700;border-top:2px solid var(--muted)}
+#tfOut small{display:block;font-size:10px;color:var(--fill);font-weight:600}
+#tfOut .jumpnote{color:#a86400}
 .hprinthead{display:none}
+@media print{
+  html,body.tfprinting{background:#fff !important}
+  body.tfprinting > *:not(#dailySheet){display:none !important}
+  body.tfprinting #dailySheet{position:static;display:block;background:#fff}
+  body.tfprinting #dailySheet .panel{display:block;height:auto;max-height:none;overflow:visible;padding:0;background:#fff;color:#000}
+  body.tfprinting #dailySheet h3,body.tfprinting .modetabs,body.tfprinting #tfPane .dctl,body.tfprinting #tfPane .btns,body.tfprinting #tfMsg,body.tfprinting #dailyPane{display:none !important}
+  body.tfprinting #tfPane{display:block !important}
+  body.tfprinting .tfph{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #000;padding-bottom:4px;margin-bottom:6px;font-size:10px}
+  body.tfprinting #tfOut table{font-size:9px;color:#000} body.tfprinting #tfOut th,body.tfprinting #tfOut td{padding:2px 4px}
+  body.tfprinting #tfOut .tfwrap{overflow:visible;border:0}
+  body.tfprinting tr{break-inside:avoid}
+}
+
 @media print{
   html,body.hprinting{background:#fff !important}
   body.hprinting > *:not(#histSheet){display:none !important}
@@ -263,6 +289,21 @@ html.desktop #mInstall,html.desktop #mShare{display:none !important}
 </div></div>
 <div class="sheet" id="dailySheet"><div class="panel wide">
   <h3>Daily readings <button class="iconbtn" data-close aria-label="Close">&times;</button></h3>
+  <div class="modetabs"><button class="mt on" id="mtDaily">Daily readings (07:00 / 15:00)</button><button class="mt" id="mtTf">Time-frame report</button></div>
+  <div id="tfPane" hidden>
+    <div class="dctl">
+      <label for="tfDate">Day<input type="date" id="tfDate"></label>
+      <label for="tfFrom">From<input type="time" id="tfFrom" value="10:00"></label>
+      <label for="tfTo">To<input type="time" id="tfTo" value="13:50"></label>
+      <label for="tfStep">Readings every<select id="tfStep"><option value="5">5 min</option><option value="10">10 min</option><option value="15">15 min</option><option value="30" selected>30 min</option><option value="60">1 hour</option></select></label>
+      <label for="tfView">Show<select id="tfView"><option value="L">Litres</option><option value="mm">Level (mm)</option></select></label>
+    </div>
+    <div class="btns"><button class="btn" id="tfRun">Make report</button><button class="btn sec" id="tfCsv">Export to Excel (CSV)</button><button class="btn sec" id="tfPrint">Print / PDF</button></div>
+    <div class="msg" id="tfMsg"></div>
+    <div class="printhead tfph"><b id="tfphTitle"></b><span id="tfphInfo"></span></div>
+    <div id="tfOut"></div>
+  </div>
+  <div id="dailyPane">
   <div class="dctl">
     <label for="dFrom">From<input type="date" id="dFrom"></label>
     <label for="dTo">To<input type="date" id="dTo"></label>
@@ -273,6 +314,7 @@ html.desktop #mInstall,html.desktop #mShare{display:none !important}
   <div class="msg" id="dMsg"></div>
   <div class="printhead"><b id="phTitle">Daily tank readings</b><span id="phInfo"></span></div>
   <div class="dwrap" id="dTable"></div>
+  </div>
 </div></div>
 
 <!-- Install help (iPhone etc.) -->
@@ -282,7 +324,7 @@ html.desktop #mInstall,html.desktop #mShare{display:none !important}
 </div></div>
 
 <script>
-var APP_VERSION = '1.5.2';
+var APP_VERSION = '1.6.0';
 var LS = {
   get: function(k, d){ try { var v = localStorage.getItem('tank.' + k); return v === null ? d : v; } catch(e){ return d; } },
   set: function(k, v){ try { localStorage.setItem('tank.' + k, v); } catch(e){} },
@@ -921,6 +963,154 @@ $('hCsv').onclick = function(){
   dDownload(csv, name); $('hMsg').className = 'msg good'; $('hMsg').textContent = 'Saved to Downloads as ' + name + '.';
 };
 
+
+/* ---------- time-frame report (Daily readings screen) ---------- */
+var tfRes = null;
+function setMode(tf){
+  $('mtTf').classList.toggle('on', tf); $('mtDaily').classList.toggle('on', !tf);
+  $('tfPane').hidden = !tf; $('dailyPane').hidden = tf;
+  if (tf && !$('tfDate').value) $('tfDate').value = isoDay(new Date());
+}
+$('mtDaily').onclick = function(){ setMode(false); };
+$('mtTf').onclick = function(){ setMode(true); };
+function tmin(v){ var p = String(v || '').split(':'); return p.length < 2 ? null : Number(p[0]) * 60 + Number(p[1]); }
+// Clean minute points for one tank: [minute, value, litres], single glitch readings removed.
+function tankPts(data, tk, key){
+  var pts = [], i;
+  for (i = 0; i < data.t.length; i++){ var v = tk[key] ? tk[key][i] : null; if (v !== null && v !== undefined) pts.push([data.t[i], Number(v), Number(tk.L[i])]); }
+  var big = Math.max(1000, (Number(tk.capacityL) || 0) * 0.05), clean = [];
+  for (i = 0; i < pts.length; i++){
+    var a = pts[i - 1], b = pts[i + 1], c = pts[i];
+    if (a && b && b[0] - a[0] <= 4 && Math.abs(c[2] - a[2]) > big && Math.abs(c[2] - b[2]) > big && Math.abs(a[2] - b[2]) < big / 2) continue;
+    clean.push(c);
+  }
+  return clean;
+}
+function liveTank(plc){ var r = null; (current && current.tanks || []).forEach(function(t){ if (Number(t.plcNo) === Number(plc)) r = t; }); return r; }
+function tfBuild(data, t0, t1, step, key){
+  var order = {}; (current && current.tanks || []).forEach(function(t, i){ order[t.plcNo] = i; });
+  var tanks = (data.tanks || []).slice().sort(function(a, b){ return (order[a.plcNo] !== undefined ? order[a.plcNo] : 99) - (order[b.plcNo] !== undefined ? order[b.plcNo] : 99); });
+  var times = []; for (var m = t0; m <= t1; m += step) times.push(m); if (times[times.length - 1] !== t1) times.push(t1);
+  var res = {date: data.date, t0: t0, t1: t1, step: step, unit: key === 'L' ? 'L' : 'mm', tanks: [], times: times};
+  tanks.forEach(function(tk){
+    var lt = liveTank(tk.plcNo), all = tankPts(data, tk, key), w = all.filter(function(p){ return p[0] >= t0 && p[0] <= t1; });
+    var row = {plcNo: tk.plcNo, name: lt ? lt.name : tk.name, product: lt ? (lt.product || '') : '', cap: Number(tk.capacityL) || 0, start: null, end: null, min: null, max: null, change: null, events: [], at: []};
+    if (w.length){
+      row.start = w[0]; row.end = w[w.length - 1];
+      w.forEach(function(p){ if (row.min === null || p[1] < row.min) row.min = p[1]; if (row.max === null || p[1] > row.max) row.max = p[1]; });
+      row.change = row.end[1] - row.start[1];
+      row.events = hEvents(w, row.cap);
+      var inJ = function(tm){ return row.events.some(function(e){ return e.kind === 'jump' && tm >= e.t0 && tm < (e.back ? e.t1 : 1441); }); };
+      row.suspect = inJ(row.start[0]) || inJ(row.end[0]);
+    }
+    times.forEach(function(tm){
+      var best = null; all.forEach(function(p){ if (Math.abs(p[0] - tm) <= 2 && (!best || Math.abs(p[0] - tm) < Math.abs(best[0] - tm))) best = p; });
+      var inJump = row.events.some(function(e){ return e.kind === 'jump' && tm >= e.t0 && tm < (e.back ? e.t1 : 1441); });
+      row.at.push(best ? {v: best[1], jump: inJump} : null);
+    });
+    res.tanks.push(row);
+  });
+  return res;
+}
+function evText(e, unit, w0, w1){
+  if (e.kind === 'jump') return 'Sensor jump ' + hm(e.t0) + (e.back ? '-' + hm(e.t1) : '') + ' (not real: tank stayed about ' + fmt(e.v0) + ' L)';
+  var a = (w0 !== undefined && e.t0 <= w0 + 1) ? 'already under way at ' + hm(e.t0) : 'from ' + hm(e.t0);
+  var b = (w1 !== undefined && e.t1 >= w1 - 1) ? 'still going at ' + hm(e.t1) : 'to ' + hm(e.t1);
+  return (e.dir > 0 ? 'Filling ' : 'Emptying ') + a + ' ' + b + ': ' + (e.ch > 0 ? '+' : '-') + fmt(Math.abs(e.ch)) + ' L';
+}
+function tfRender(){
+  var r = tfRes, u = r.unit, h = '';
+  var totS = 0, totE = 0, anySus = false;
+  h += '<h4>Summary ' + hm(r.t0) + ' to ' + hm(r.t1) + ', ' + niceD(r.date) + '</h4><div class="tfwrap"><table><thead><tr><th>Tank</th><th>Product</th><th>At ' + hm(r.t0) + '</th><th>At ' + hm(r.t1) + '</th><th>Change</th><th>Lowest</th><th>Highest</th><th style="text-align:left">Activity</th></tr></thead><tbody>';
+  r.tanks.forEach(function(t){
+    var ch = t.change, cls = t.suspect ? 'jumpnote' : (ch === null || Math.abs(ch) < (u === 'L' ? 200 : 10) ? '' : (ch > 0 ? 'up' : 'down'));
+    if (t.suspect) anySus = true;
+    if (u === 'L' && t.start){ totS += t.start[1]; totE += t.end[1]; }
+    h += '<tr><td>' + esc(t.name) + '</td><td>' + esc(t.product) + '</td><td>' + (t.start ? fmt(t.start[1]) : '-') + '</td><td>' + (t.end ? fmt(t.end[1]) : '-') + '</td><td class="' + cls + '"' + (t.suspect ? ' title="Includes a sensor-jump reading: not a real change"' : '') + '>' + (t.suspect ? '&#9888; ' : '') + (ch === null ? '-' : (ch > 0 ? '+' : (ch < 0 ? '&minus;' : '')) + fmt(Math.abs(ch))) + '</td><td>' + (t.min === null ? '-' : fmt(t.min)) + '</td><td>' + (t.max === null ? '-' : fmt(t.max)) + '</td>' +
+      '<td class="act">' + (t.events.length ? t.events.map(function(e){ return '<span class="' + (e.kind === 'jump' ? 'jumpnote' : '') + '">' + esc(evText(e, u, r.t0, r.t1)) + '</span>'; }).join('<br>') : (t.start ? 'Steady' : 'No readings')) + '</td></tr>';
+  });
+  if (u === 'L') h += '<tr class="sumrow"><td>Total</td><td></td><td>' + fmt(totS) + '</td><td>' + fmt(totE) + '</td><td>' + (totE - totS > 0 ? '+' : (totE - totS < 0 ? '&minus;' : '')) + fmt(Math.abs(totE - totS)) + '</td><td></td><td></td><td class="act"></td></tr>';
+  h += '</tbody></table></div>';
+  if (anySus) h += '<p class="jumpnote" style="font-size:13px;margin:6px 0">&#9888; = includes a sensor-jump reading, not a real change. The total includes those readings.</p>';
+  h += '<h4>Readings every ' + (r.step === 60 ? 'hour' : r.step + ' minutes') + ' (' + u + ')</h4><div class="tfwrap"><table><thead><tr><th>Time</th>';
+  r.tanks.forEach(function(t){ h += '<th>' + esc(shortName(t.name)) + (t.product ? '<small>' + esc(t.product) + '</small>' : '') + '</th>'; });
+  if (u === 'L') h += '<th>Total</th>';
+  h += '</tr></thead><tbody>';
+  r.times.forEach(function(tm, i){
+    var tot = 0;
+    h += '<tr><td>' + hm(tm) + '</td>';
+    r.tanks.forEach(function(t){ var a = t.at[i]; if (a && u === 'L') tot += a.v; h += '<td' + (a && a.jump ? ' class="jumpnote" title="Sensor jump: not a real reading"' : '') + '>' + (a ? (a.jump ? '&#9888; ' : '') + fmt(a.v) : '-') + '</td>'; });
+    if (u === 'L') h += '<td><b>' + fmt(tot) + '</b></td>';
+    h += '</tr>';
+  });
+  h += '</tbody></table></div>';
+  $('tfOut').innerHTML = h;
+}
+function tfLoad(cb){
+  var day = $('tfDate').value, t0 = tmin($('tfFrom').value), t1 = tmin($('tfTo').value), m = $('tfMsg'), u = histUrl(day);
+  m.className = 'msg bad';
+  if (!day || t0 === null || t1 === null){ m.textContent = 'Choose the day and the From and To times.'; return; }
+  if (t1 <= t0){ m.textContent = 'The To time must be later than the From time.'; return; }
+  if (!u){ m.textContent = 'This report needs the online data address (Admin > Data source).'; return; }
+  var isToday = day === isoDay(new Date());
+  var go = function(d){ tfRes = tfBuild(d, t0, t1, Number($('tfStep').value), $('tfView').value); tfRender(); m.className = 'msg'; m.textContent = isToday ? 'Today so far (minute readings are sent every 10 minutes).' : ''; if (cb) cb(); };
+  if (hCache[day] && !isToday){ go(hCache[day]); return; }
+  m.className = 'msg'; m.textContent = 'Loading...';
+  fetch(u + '?t=' + Date.now(), {cache: 'no-store'}).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(d){
+    if (!d || !d.t){ m.className = 'msg bad'; m.textContent = 'No minute readings for this day (the last 31 days are kept, while the work PC is running).'; $('tfOut').innerHTML = ''; tfRes = null; return; }
+    if (!isToday) hCache[day] = d;
+    go(d);
+  }).catch(function(e){ m.className = 'msg bad'; m.textContent = 'Could not load the readings: ' + (e.message || e); });
+}
+$('tfRun').onclick = function(){ tfLoad(); };
+function tfTitle(){ return 'Tank levels ' + hm(tfRes.t0) + ' to ' + hm(tfRes.t1) + ' (' + (tfRes.unit === 'L' ? 'litres' : 'level mm') + ')'; }
+function tfInfo(){ return niceD(tfRes.date) + '   Printed: ' + new Date().toLocaleString('en-ZA'); }
+function tfCsv(){
+  var r = tfRes, q = function(c){ c = String(c === null || c === undefined ? '' : c); return /[",\n]/.test(c) ? '"' + c.replace(/"/g, '""') + '"' : c; };
+  var L = [[tfTitle()], [niceD(r.date)], [], ['Tank', 'Product', 'At ' + hm(r.t0), 'At ' + hm(r.t1), 'Change', 'Lowest', 'Highest', 'Activity']];
+  r.tanks.forEach(function(t){ L.push([t.name, t.product, t.start ? t.start[1] : '', t.end ? t.end[1] : '', t.change === null ? '' : t.change + (t.suspect ? ' (sensor jump)' : ''), t.min === null ? '' : t.min, t.max === null ? '' : t.max, t.events.map(function(e){ return evText(e, r.unit, r.t0, r.t1); }).join('; ')]); });
+  L.push([]); var hd = ['Time']; r.tanks.forEach(function(t){ hd.push(t.name + ' (' + r.unit + ')'); }); L.push(hd);
+  r.times.forEach(function(tm, i){ var row = [hm(tm)]; r.tanks.forEach(function(t){ var a = t.at[i]; row.push(a ? a.v + (a.jump ? ' (sensor jump)' : '') : ''); }); L.push(row); });
+  return '﻿' + L.map(function(l){ return l.map(q).join(','); }).join('\r\n');
+}
+function tfName(ext){ return 'Tank_report_' + tfRes.date + '_' + hm(tfRes.t0).replace(':', '') + '-' + hm(tfRes.t1).replace(':', '') + '.' + ext; }
+$('tfCsv').onclick = function(){
+  var m = $('tfMsg'); if (!tfRes){ m.className = 'msg bad'; m.textContent = 'Make the report first.'; return; }
+  var csv = tfCsv(), name = tfName('csv');
+  if (isNative() && window.Capacitor.Plugins.Filesystem){
+    window.Capacitor.Plugins.Filesystem.writeFile({path: name, data: csv, directory: 'DOCUMENTS', encoding: 'utf8'})
+      .then(function(){ m.className = 'msg good'; m.textContent = 'Saved in Documents as ' + name + '.'; })
+      .catch(function(){ m.className = 'msg bad'; m.textContent = 'This phone does not allow saving there.'; });
+    return;
+  }
+  dDownload(csv, name); m.className = 'msg good'; m.textContent = 'Saved to Downloads as ' + name + '.';
+};
+$('tfPrint').onclick = function(){
+  var m = $('tfMsg'); if (!tfRes){ m.className = 'msg bad'; m.textContent = 'Make the report first.'; return; }
+  if (isNative()){
+    var r = tfRes, head = ['Time'].concat(r.tanks.map(function(t){ return shortName(t.name); })), units = [''].concat(r.tanks.map(function(){ return r.unit; }));
+    var prods = [''].concat(r.tanks.map(function(t){ return t.product; }));
+    var rows = r.times.map(function(tm, i){ return {cells: [hm(tm)].concat(r.tanks.map(function(t){ var a = t.at[i]; return a ? fmt(a.v) : '-'; })), sub: r.tanks.some(function(t){ return t.at[i] && t.at[i].jump; }) ? [''].concat(r.tanks.map(function(t){ return t.at[i] && t.at[i].jump ? 'sensor jump!' : ''; })) : null}; });
+    rows.push({cells: ['Change'].concat(r.tanks.map(function(t){ return t.change === null ? '-' : (t.change > 0 ? '+' : (t.change < 0 ? '-' : '')) + fmt(Math.abs(t.change)); })), sub: r.tanks.some(function(t){ return t.suspect; }) ? [''].concat(r.tanks.map(function(t){ return t.suspect ? 'not real (jump)' : ''; })) : null, bold: true, daystart: true});
+    var notes = [{text: 'Activity', bold: true, size: 10}];
+    r.tanks.forEach(function(t){ if (t.events.length) notes.push({text: t.name + ':  ' + t.events.map(function(e){ return evText(e, r.unit, r.t0, r.t1); }).join(';  ')}); });
+    if (notes.length === 1) notes.push({text: 'No filling or emptying in this time frame.'});
+    var b64 = btoa(makePdf(tfTitle(), tfInfo(), head, units, rows, prods, {leftCols: 1, notes: notes})), name = tfName('pdf'), C = window.Capacitor;
+    C.Plugins.Filesystem.writeFile({path: name, data: b64, directory: 'DOCUMENTS'}).then(function(){ return true; }, function(){ return false; }).then(function(saved){
+      return C.Plugins.Filesystem.writeFile({path: name, data: b64, directory: 'CACHE'}).then(function(res){
+        m.className = 'msg good'; m.textContent = (saved ? 'PDF saved in Documents as ' + name + '. ' : '') + 'Choose Drive, Files or a PDF app to print or keep it.';
+        return C.Plugins.Share.share({title: 'Tank report (PDF)', files: [res.uri], dialogTitle: 'Print or save the PDF'});
+      });
+    }).catch(function(e){ if (e && /cancel/i.test(String(e.message || e))) return; m.className = 'msg bad'; m.textContent = 'Could not make the PDF: ' + (e.message || e); });
+    return;
+  }
+  openPreview(tfTitle(), tfInfo(), '<div id="tfPrintBody">' + $('tfOut').innerHTML + '</div>', function(){
+    $('tfphTitle').textContent = tfTitle(); $('tfphInfo').textContent = tfInfo();
+    document.body.classList.add('tfprinting');
+    setTimeout(function(){ window.print(); document.body.classList.remove('tfprinting'); }, 50);
+  });
+};
+
 /* ---------- daily readings ---------- */
 var dRows = [];
 function dailyUrl(){
@@ -1109,13 +1299,15 @@ var HW = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,55
 function pdfClean(t){ return String(t).replace(/[   ]/g, ' ').replace(/[^\x20-\x7e]/g, '?'); }
 function pdfW(t, size, bold){ t = pdfClean(t); var w = 0; for (var i = 0; i < t.length; i++){ w += HW[t.charCodeAt(i) - 32] || 556; } return w * size / 1000 * (bold ? 1.06 : 1); }
 function pdfEsc(t){ return pdfClean(t).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); }
-function makePdf(title, info, head, units, rows, prods){
+function makePdf(title, info, head, units, rows, prods, opts){
+  opts = opts || {};
+  var LC = opts.leftCols === undefined ? 2 : opts.leftCols;
   var PW = 842, PH = 595, M = 28, avail = PW - 2 * M, n = head.length, size = 8.5, gap = 8, cw = [];
   for (;;){
     cw = [];
     for (var c = 0; c < n; c++){
       var w = Math.max(pdfW(head[c], size, true), pdfW(units[c] || '', size, false), prods ? pdfW(prods[c] || '', size * 0.8, true) : 0);
-      rows.forEach(function(r){ w = Math.max(w, pdfW(r.cells[c], size, c === n - 1 && r.boldLast), r.sub ? pdfW(r.sub[c] || '', size * 0.75, false) : 0); });
+      rows.forEach(function(r){ w = Math.max(w, pdfW(r.cells[c], size, r.bold || (c === n - 1 && r.boldLast)), r.sub ? pdfW(r.sub[c] || '', size * 0.75, false) : 0); });
       cw.push(w + gap);
     }
     var tot = cw.reduce(function(a, b){ return a + b; }, 0);
@@ -1130,7 +1322,7 @@ function makePdf(title, info, head, units, rows, prods){
   function cell(c, t, yy, bold, sz){
     sz = sz || size;
     var x = M; for (var i = 0; i < c; i++) x += cw[i];
-    if (c < 2) return txt(x + 2, yy, t, bold, sz);
+    if (c < LC) return txt(x + 2, yy, t, bold, sz);
     return txt(x + cw[c] - 3 - pdfW(t, sz, bold), yy, t, bold, sz);
   }
   function newPage(){
@@ -1155,11 +1347,20 @@ function makePdf(title, info, head, units, rows, prods){
     if (y - (rh - lh) < M + 14){ pages[pages.length - 1] = cur; newPage(); }
     if (r.daystart) cur += line(M, y + lh - size * 0.45, PW - M, y + lh - size * 0.45, 0.6, '0.45');
     for (var c = 0; c < n; c++){
-      cur += cell(c, r.cells[c], y, c === n - 1 && r.boldLast);
+      cur += cell(c, r.cells[c], y, r.bold || (c === n - 1 && r.boldLast));
       if (r.sub && r.sub[c]) cur += cell(c, r.sub[c], y - size * 0.95, false, size * 0.75);
     }
     y -= rh;
   });
+  if (opts.notes && opts.notes.length){
+    y -= 8;
+    opts.notes.forEach(function(nl){
+      var sz = nl.size || 8.5;
+      if (y < M + 14){ pages[pages.length - 1] = cur; cur = ''; pages.push(cur); y = PH - M - 20; }
+      cur += txt(M, y, nl.text, nl.bold, sz);
+      y -= sz * 1.6;
+    });
+  }
   pages[pages.length - 1] = cur;
   pages = pages.map(function(p, i){ return p + txt(PW - M - 40, M - 12, 'Page ' + (i + 1) + ' of ' + pages.length, false, 7); });
   var objs = [], np = pages.length;
