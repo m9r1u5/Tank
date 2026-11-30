@@ -47,6 +47,7 @@ main{padding:12px 16px calc(24px + env(safe-area-inset-bottom));max-width:1400px
 #tankEdit td.tMa{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 #tankEdit td.bad{color:#c8372d;font-weight:600} #tankEdit td.warn{color:#d98a00;font-weight:600}
 small.guess{display:block;font-size:10px;color:var(--muted)}
+.tClear{display:block;margin-top:4px;border:1px solid #d98a00;background:rgba(217,138,0,.1);color:#a86400;border-radius:6px;font-size:11px;font-weight:600;padding:3px 6px;cursor:pointer}
 td.suspect{color:#a86400;background:rgba(217,138,0,.08)}
 small.notech{display:block;color:#a86400;font-size:10px;font-weight:600;white-space:nowrap}
 small.prodch{display:block;color:var(--fill);font-size:10px;font-weight:600;white-space:nowrap}
@@ -281,7 +282,7 @@ html.desktop #mInstall,html.desktop #mShare{display:none !important}
 </div></div>
 
 <script>
-var APP_VERSION = '1.5.1';
+var APP_VERSION = '1.5.2';
 var LS = {
   get: function(k, d){ try { var v = localStorage.getItem('tank.' + k); return v === null ? d : v; } catch(e){ return d; } },
   set: function(k, v){ try { localStorage.setItem('tank.' + k, v); } catch(e){} },
@@ -410,7 +411,7 @@ function renderAdmin(){
     (current.tanks || []).forEach(function(t){
       var inp = tankInput(t);
       m += '<tr data-plc="' + esc(t.plcNo) + '"><td>' + esc(t.plcNo) + '</td>' +
-        '<td><input class="tName" maxlength="30" value="' + esc(t.name || '') + '"></td>' +
+        '<td><input class="tName" maxlength="30" value="' + esc(t.name || '') + '">' + (t.suspect ? '<button type="button" class="tClear" data-plc="' + esc(t.plcNo) + '" title="Use after a sensor has been repaired or reinstalled">&#9888; Clear sensor-jump note</button>' : '') + '</td>' +
         '<td><input class="tProd" maxlength="40" placeholder="(empty)" value="' + esc(t.product || '') + '"></td>' +
         '<td><select class="tInput" title="' + (t.input ? 'Saved' : 'Suggested from the readings - check and save') + '">' + opts(inp) + '</select>' + (inp && !t.input ? '<small class="guess">suggested</small>' : '') + '</td>' +
         '<td class="tMa"></td>' +
@@ -583,6 +584,31 @@ $('testSrc').onclick = function(){
 var tEditing = false;
 $('tankmap').addEventListener('input', function(){ tEditing = true; });
 $('tankmap').addEventListener('change', function(e){ if (e.target.classList.contains('tInput')){ tEditing = true; renderAdmin(); } });
+
+$('tankmap').addEventListener('click', function(e){
+  var btn = e.target.closest ? e.target.closest('.tClear') : null;
+  if (!btn) return;
+  var m = $('tankMsg'), base = dbBase(), code = $('editCode').value.trim().toUpperCase(), plc = Number(btn.getAttribute('data-plc'));
+  var tk = (current.tanks || []).filter(function(t){ return Number(t.plcNo) === plc; })[0];
+  m.className = 'msg bad';
+  if (!base){ m.textContent = 'This needs the online data address under Data source.'; return; }
+  if (!code){ m.textContent = 'Type the admin edit code first (from edit_code.txt on the work PC).'; return; }
+  if (!confirm('Clear the sensor-jump note on ' + (tk ? tk.name : 'this tank') + '?\n\nOnly do this when the sensor has been repaired or reinstalled and the reading is correct again.')) return;
+  sha16('tank-edit:' + code).then(function(h){
+    if (!current.editHash || h !== current.editHash){ m.textContent = 'That edit code is not right. Check edit_code.txt on the work PC.'; return; }
+    LS.set('editCode', code);
+    var tanks = (current.tanks || []).map(function(t){ return {plcNo: Number(t.plcNo), name: t.name, product: t.product || '', input: t.input || ''}; });
+    m.className = 'msg'; m.textContent = 'Sending...';
+    return fetch(base + '/edits/' + encodeURIComponent(code) + '.json', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({at: new Date().toISOString(), tanks: tanks, clearJumps: [plc]})})
+      .then(function(r){
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        m.className = 'msg good'; m.textContent = 'Sent. The note on ' + (tk ? tk.name : 'the tank') + ' clears within about a minute.';
+        btn.disabled = true; btn.textContent = 'Clearing...';
+        setTimeout(load, 45000); setTimeout(load, 90000);
+      });
+  }).catch(function(e){ m.className = 'msg bad'; m.textContent = 'Could not send: ' + (e.message || e); });
+});
+
 $('undoTanks').onclick = function(){ tEditing = false; $('tankMsg').textContent = ''; renderAdmin(); };
 function dbBase(){ var m = LS.get('src', '').match(/^(https:\/\/[^\/]+)\/plants\/[^\/?]+\.json/); return m ? m[1] : ''; }
 function sha16(text){
