@@ -324,7 +324,15 @@ html.desktop #mInstall,html.desktop #mShare{display:none !important}
 </div></div>
 
 <script>
-var APP_VERSION = '1.6.0';
+var APP_VERSION = '1.6.1';
+// never show network addresses (IP / port) in messages
+function cleanErr(m){
+  m = String(m||'')
+    .replace(/\b(ping\s+)?\d{1,3}(\.\d{1,3}){3}(:\d+)?\b/gi, '')
+    .replace(/\s+([.,)])/g, '$1').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
+  m = m.replace(/Check cable\s*\/\s*\.?$/i, 'Check the PLC network cable.').replace(/\/\s*\./g, '.');
+  return m || 'Cannot reach the PLC.';
+}
 var LS = {
   get: function(k, d){ try { var v = localStorage.getItem('tank.' + k); return v === null ? d : v; } catch(e){ return d; } },
   set: function(k, v){ try { localStorage.setItem('tank.' + k, v); } catch(e){} },
@@ -393,7 +401,7 @@ function render(d, fromCache){
 
   if (d.demo){ bn.className = 'banner'; bn.style.display = 'block'; bn.textContent = 'Showing sample readings. Live readings appear once the work PC is connected (Admin > Data source).'; }
   else if (fromCache){ bn.className = 'banner err'; bn.style.display = 'block'; bn.textContent = 'Cannot reach the data source. Showing the last readings received.'; }
-  else if (d.error){ bn.className = 'banner err'; bn.style.display = 'block'; bn.textContent = 'Work PC reports a PLC problem: ' + d.error; }
+  else if (d.error){ bn.className = 'banner err'; bn.style.display = 'block'; bn.textContent = 'Work PC reports a PLC problem: ' + cleanErr(d.error); }
   else if (!d.demo && age >= stale && t){ bn.className = 'banner err'; bn.style.display = 'block'; bn.textContent = 'Readings are not updating. Is the work PC on and the tank monitor running?'; }
   else { bn.style.display = 'none'; }
 
