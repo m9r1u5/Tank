@@ -324,7 +324,7 @@ html.desktop #mInstall,html.desktop #mShare{display:none !important}
 </div></div>
 
 <script>
-var APP_VERSION = '1.6.1';
+var APP_VERSION = '1.7.0';
 // never show network addresses (IP / port) in messages
 function cleanErr(m){
   m = String(m||'')
@@ -417,6 +417,7 @@ function render(d, fromCache){
     else if (vf > 1.02) flag = '<div class="flag">Above stated capacity: check tank data</div>';
     if (tk.suspect) flag = '<div class="flag bad">Sensor jump since ' + esc(String(tk.suspectSince || '').slice(11)) + ': reading not trusted (last steady ' + fmt(tk.lastGood) + ' L)</div>' + flag;
     if (tk.note) flag += '<div class="flag">' + esc(tk.note) + '</div>';
+    if (tk.srcError) flag += '<div class="flag bad">' + esc(cleanErr(tk.srcError)) + '</div>';
     html += '<div class="card"><h2>' + esc(tk.name) + '</h2>' + (tk.product ? '<div class="prod">' + esc(tk.product) + '</div>' : '') +
       '<div class="tankbox">' + tankSvg(tk, lf, vf) + '</div>' +
       '<div class="big">' + fmt(tk.litres) + ' L</div>' +
@@ -435,7 +436,19 @@ function render(d, fromCache){
 // Which 4-20 mA input belongs to each PLC tank, worked out from live readings on 17 and 27 Nov 2026.
 // Used only until the admin saves an input for the tank. '' = not certain yet.
 var INPUT_GUESS = {1: 'A9', 2: 'A5', 3: 'A3', 4: 'A17', 5: 'A6', 6: 'A4', 7: 'A2', 8: 'A20', 9: '', 11: 'A11', 12: 'A12', 13: 'A13', 14: '', 15: 'A15', 16: '', 20: 'A8'};
+function modOf(sig){
+  var mm = /^([A-Z0-9_-]+):(\d)$/.exec(String(sig || '').toUpperCase());
+  if (!mm || !current || !current.modules) return null;
+  for (var i = 0; i < current.modules.length; i++) if (current.modules[i].name === mm[1]) return {m: current.modules[i], ch: Number(mm[2])};
+  return null;
+}
 function sigInfo(sig){
+  var mo = modOf(sig);
+  if (mo){
+    var mv = mo.m.mA && mo.m.mA.length >= mo.ch ? mo.m.mA[mo.ch - 1] : null;
+    if (!mo.m.ok || mv === null || mv === undefined) return {txt: 'offline', cls: 'bad'};
+    return {txt: mv.toFixed(2), cls: mv < 3.9 ? 'bad' : (mv >= 19.99 ? 'warn' : ''), mA: mv};
+  }
   var n = /^A(\d+)$/.test(sig || '') ? Number(sig.slice(1)) : 0, v = n && current && current.signals ? current.signals[n - 1] : null;
   if (v === null || v === undefined) return {txt: '-', cls: ''};
   var mA = v / 100, cls = mA <= 0 ? 'bad' : (mA < 3.8 ? 'bad' : (mA >= 20 ? 'warn' : ''));
@@ -454,8 +467,29 @@ function renderAdmin(){
     else if (mA >= 20){ cls = 'warn'; txt = 'At/above 20 mA'; }
     s += '<tr><td>A' + (i + 1) + '</td><td>' + esc(byInput['A' + (i + 1)] || '-') + '</td><td>' + (isNaN(mA) ? '-' : mA.toFixed(2)) + '</td><td class="' + cls + '">' + txt + '</td></tr>';
   });
+  (current.modules || []).forEach(function(md){
+    s += '<tr><td colspan="4" style="padding-top:14px"><b>Module ' + esc(md.name) + '</b>' + (md.ok ? '' : ' <span class="bad">- ' + esc(cleanErr(md.error || 'offline')) + '</span>') + '</td></tr>';
+    for (var c = 1; c <= 8; c++){
+      var key = md.name + ':' + c, v = md.mA && md.mA.length >= c ? md.mA[c - 1] : null, cls = '', txt = 'OK';
+      if (v === null || v === undefined){ txt = '-'; }
+      else if (v < 3.9){ cls = 'bad'; txt = 'Below 4 mA'; }
+      else if (v >= 19.99){ cls = 'warn'; txt = 'At/above 20 mA'; }
+      s += '<tr><td>' + esc(key) + '</td><td>' + esc(byInput[key] || '-') + '</td><td>' + (v === null || v === undefined ? '-' : v.toFixed(2)) + '</td><td class="' + cls + '">' + txt + '</td></tr>';
+    }
+  });
   $('signals').innerHTML = s || '<tr><td colspan="4">No signal data</td></tr>';
-  var opts = function(sel){ var o = '<option value="">-</option>'; for (var k = 1; k <= 20; k++) o += '<option' + ('A' + k === sel ? ' selected' : '') + '>A' + k + '</option>'; return o; };
+  var opts = function(sel){
+    var o = '<option value="">-</option><optgroup label="PLC">';
+    for (var k = 1; k <= 20; k++) o += '<option' + ('A' + k === sel ? ' selected' : '') + '>A' + k + '</option>';
+    o += '</optgroup>';
+    (current.modules || []).forEach(function(md){
+      o += '<optgroup label="Module ' + esc(md.name) + '">';
+      for (var c = 1; c <= 8; c++){ var key = md.name + ':' + c; o += '<option value="' + esc(key) + '"' + (key === sel ? ' selected' : '') + '>' + esc(key) + '</option>'; }
+      o += '</optgroup>';
+    });
+    if (sel && !/^A\d+$/.test(sel) && !modOf(sel)) o += '<option selected>' + esc(sel) + '</option>';
+    return o;
+  };
   if (!tEditing){
     var m = '';
     (current.tanks || []).forEach(function(t){
