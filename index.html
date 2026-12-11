@@ -36,6 +36,11 @@ h1{font-size:19px;margin:0;font-weight:700}
 .banner.err{background:#fde8e6;color:#8e1f17;border-color:#f3c0bb}
 @media (prefers-color-scheme: dark){ .banner{background:#26214a;color:#d4ceff;border-color:#3d3570} .banner.err{background:#3e1b18;color:#ffc9c3;border-color:#5e2924} }
 main{padding:12px 16px calc(24px + env(safe-area-inset-bottom));max-width:1400px;margin:0 auto}
+.tabs{display:flex;gap:8px;overflow-x:auto;margin:0 0 6px;padding:2px 0 4px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{flex:0 0 auto;font:inherit;font-size:14px;font-weight:600;padding:9px 16px;border-radius:999px;border:1px solid var(--line,#d9e0e6);background:var(--card,#fff);color:inherit;cursor:pointer}
+.tabs button.on{background:#1f6fb2;border-color:#1f6fb2;color:#fff}
+.gsum{font-size:13px;opacity:.75;margin:0 0 10px}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:5px}
 .card h2{font-size:15px;margin:0;font-weight:600;display:flex;justify-content:space-between;gap:6px}
@@ -195,6 +200,8 @@ html.desktop #mInstall,html.desktop #mShare{display:none !important}
 </header>
 <div id="banner" class="banner" style="display:none"></div>
 <main>
+  <div id="tabs" class="tabs"></div>
+  <div id="gsum" class="gsum"></div>
   <div id="grid" class="grid"></div>
   <div class="foot" id="foot"></div>
 </main>
@@ -324,7 +331,22 @@ html.desktop #mInstall,html.desktop #mShare{display:none !important}
 </div></div>
 
 <script>
-var APP_VERSION = '1.7.0';
+var APP_VERSION = '1.8.0';
+// Display pages: Base Oil Tanks, BPHT, RTF Tanks
+var curPage = 'Base Oil Tanks'; try { curPage = localStorage.getItem('tank.page') || curPage; } catch(e){}
+var lastFromCache = false;
+var BPHT_NOS = [11, 13, 14, 15, 16, 20];
+function tankGroup(tk){
+  if (tk.group) return tk.group;
+  if (BPHT_NOS.indexOf(Number(tk.plcNo)) >= 0 || /^BPHT/i.test(tk.name || '')) return 'BPHT';
+  if (Number(tk.plcNo) > 100 || /^RTF/i.test(tk.name || '')) return 'RTF Tanks';
+  return 'Base Oil Tanks';
+}
+function tankGroups(tanks){
+  var order = ['Base Oil Tanks', 'BPHT', 'RTF Tanks'], seen = {};
+  tanks.forEach(function(t){ var g = tankGroup(t); seen[g] = 1; if (order.indexOf(g) < 0) order.push(g); });
+  return order.filter(function(g){ return seen[g]; });
+}
 // never show network addresses (IP / port) in messages
 function cleanErr(m){
   m = String(m||'')
@@ -388,7 +410,7 @@ function ago(sec){
 }
 
 function render(d, fromCache){
-  current = d;
+  current = d; lastFromCache = fromCache;
   var st = $('status'), up = $('updated'), bn = $('banner');
   var t = d.lastRead ? new Date(d.lastRead) : null;
   var age = t ? (Date.now() - t.getTime()) / 1000 : 1e9;
@@ -405,23 +427,31 @@ function render(d, fromCache){
   else if (!d.demo && age >= stale && t){ bn.className = 'banner err'; bn.style.display = 'block'; bn.textContent = 'Readings are not updating. Is the work PC on and the tank monitor running?'; }
   else { bn.style.display = 'none'; }
 
-  var html = '', tot = 0, cap = 0;
+  var html = '', tot = 0, cap = 0, groups = tankGroups(d.tanks || []), gt = {}, gc = {};
+  if (groups.indexOf(curPage) < 0) curPage = groups[0];
   (d.tanks || []).forEach(function(tk){
+    if (typeof tk.litres !== 'number') return;
+    var g = tankGroup(tk); gt[g] = (gt[g] || 0) + tk.litres; gc[g] = (gc[g] || 0) + (tk.capacityL || 0);
+    tot += tk.litres; cap += tk.capacityL || 0;
+  });
+  $('tabs').innerHTML = groups.length > 1 ? groups.map(function(g){ return '<button class="' + (g === curPage ? 'on' : '') + '" data-g="' + esc(g) + '">' + esc(g) + '</button>'; }).join('') : '';
+  $('tabs').querySelectorAll('button').forEach(function(b){ b.onclick = function(){ curPage = b.getAttribute('data-g'); try { localStorage.setItem('tank.page', curPage); } catch(e){} render(current, lastFromCache); }; });
+  $('gsum').textContent = groups.length < 2 ? '' : (gc[curPage] === undefined ? curPage + ': no readings yet' : curPage + ': ' + fmt(gt[curPage] || 0) + ' L' + (gc[curPage] ? ' of ' + fmt(gc[curPage]) + ' L (' + Math.round((gt[curPage] || 0) / gc[curPage] * 100) + ' %)' : ''));
+  (d.tanks || []).forEach(function(tk){
+    if (groups.length > 1 && tankGroup(tk) !== curPage) return;
     var span = tk.shape === 'horizontal' ? tk.diameterMm : tk.heightMm;
     var lf = span ? tk.levelMm / span : 0;
     var vf = tk.capacityL ? tk.litres / tk.capacityL : 0;
-    if (typeof tk.litres === 'number') tot += tk.litres;
-    cap += tk.capacityL || 0;
     var flag = '';
     if (tk.levelMm === 0 && tk.litres === 0) flag = '<div class="flag bad">Reads zero: empty, or a sensor/cabling fault?</div>';
     else if (vf > 1.02) flag = '<div class="flag">Above stated capacity: check tank data</div>';
     if (tk.suspect) flag = '<div class="flag bad">Sensor jump since ' + esc(String(tk.suspectSince || '').slice(11)) + ': reading not trusted (last steady ' + fmt(tk.lastGood) + ' L)</div>' + flag;
     if (tk.note) flag += '<div class="flag">' + esc(tk.note) + '</div>';
-    if (tk.srcError) flag += '<div class="flag bad">' + esc(cleanErr(tk.srcError)) + '</div>';
+    if (tk.srcError) flag += '<div class="flag' + (tk.source === 'none' ? '' : ' bad') + '">' + esc(cleanErr(tk.srcError)) + '</div>';
     html += '<div class="card"><h2>' + esc(tk.name) + '</h2>' + (tk.product ? '<div class="prod">' + esc(tk.product) + '</div>' : '') +
       '<div class="tankbox">' + tankSvg(tk, lf, vf) + '</div>' +
       '<div class="big">' + fmt(tk.litres) + ' L</div>' +
-      '<div class="row"><span>Full</span><b>' + (tk.capacityL ? Math.round(vf * 100) + ' %' : '-') + '</b></div>' +
+      '<div class="row"><span>Full</span><b>' + (tk.capacityL && typeof tk.litres === 'number' ? Math.round(vf * 100) + ' %' : '-') + '</b></div>' +
       '<div class="row"><span>Level</span><b>' + fmt(tk.levelMm) + ' mm</b></div>' +
       '<div class="row"><span>Capacity</span><b>' + fmt(tk.capacityL) + ' L</b></div>' + flag + '</div>';
   });
